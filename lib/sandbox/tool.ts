@@ -225,21 +225,21 @@ export const computerTool = (sandboxId: string) =>
           throw new Error(`Unsupported action: ${action}`);
       }
     },
-    experimental_toToolResultContent(result) {
-      if (typeof result === "string") {
-        return [{ type: "text", text: result }];
+    toModelOutput({ output }) {
+      if (output.type === "image" && output.data) {
+        return {
+          type: "content",
+          value: [
+            {
+              type: "file",
+              data: { type: "data", data: output.data },
+              mediaType: "image/png",
+            },
+          ],
+        };
       }
-      if (result.type === "image" && result.data) {
-        return [
-          {
-            type: "image",
-            data: result.data,
-            mimeType: "image/png",
-          },
-        ];
-      }
-      if (result.type === "text" && result.text) {
-        return [{ type: "text", text: result.text }];
+      if (output.type === "text" && output.text) {
+        return { type: "text", value: output.text };
       }
       throw new Error("Invalid result format");
     },
@@ -257,9 +257,7 @@ export const bashTool = (sandboxId?: string) =>
           env: DISPLAY_ENV,
         });
         const stdout = await result.stdout();
-        return (
-          stdout || "(Command executed successfully with no output)"
-        );
+        return stdout || "(Command executed successfully with no output)";
       } catch (error) {
         console.error("Bash command failed:", error);
         if (error instanceof Error) {

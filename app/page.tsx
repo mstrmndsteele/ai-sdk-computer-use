@@ -17,6 +17,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { ABORTED } from "@/lib/utils";
+import type { ChatMessage } from "@/lib/types";
 
 export default function Chat() {
   // Create separate refs for mobile and desktop to ensure both scroll properly
@@ -27,22 +28,16 @@ export default function Chat() {
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [sandboxId, setSandboxId] = useState<string | null>(null);
 
+  const [input, setInput] = useState("");
+
   const {
     messages,
-    input,
-    handleInputChange,
-    handleSubmit,
+    sendMessage,
     status,
     stop: stopGeneration,
-    append,
     setMessages,
-  } = useChat({
-    api: "/api/chat",
+  } = useChat<ChatMessage>({
     id: sandboxId ?? undefined,
-    body: {
-      sandboxId,
-    },
-    maxSteps: 30,
     onError: (error) => {
       console.error(error);
       toast.error("There was an error", {
@@ -53,14 +48,34 @@ export default function Chat() {
     },
   });
 
+  const submitPrompt = (text: string) => {
+    sendMessage({ text }, { body: { sandboxId } });
+  };
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!input.trim()) return;
+    submitPrompt(input);
+    setInput("");
+  };
+
+  const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setInput(event.target.value);
+  };
+
   const stop = () => {
     stopGeneration();
 
+    // Close out a tool call that was still running so the model sees it was
+    // cancelled rather than left without a result.
     const lastMessage = messages.at(-1);
     const lastMessageLastPart = lastMessage?.parts.at(-1);
     if (
       lastMessage?.role === "assistant" &&
-      lastMessageLastPart?.type === "tool-invocation"
+      (lastMessageLastPart?.type === "tool-computer" ||
+        lastMessageLastPart?.type === "tool-bash") &&
+      (lastMessageLastPart.state === "input-streaming" ||
+        lastMessageLastPart.state === "input-available")
     ) {
       setMessages((prev) => [
         ...prev.slice(0, -1),
@@ -70,12 +85,10 @@ export default function Chat() {
             ...lastMessage.parts.slice(0, -1),
             {
               ...lastMessageLastPart,
-              toolInvocation: {
-                ...lastMessageLastPart.toolInvocation,
-                state: "result",
-                result: ABORTED,
-              },
-            },
+              input: lastMessageLastPart.input ?? {},
+              state: "output-error",
+              errorText: ABORTED,
+            } as (typeof lastMessage.parts)[number],
           ],
         },
       ]);
@@ -241,9 +254,7 @@ export default function Chat() {
             {messages.length === 0 && (
               <PromptSuggestions
                 disabled={isInitializing}
-                submitPrompt={(prompt: string) =>
-                  append({ role: "user", content: prompt })
-                }
+                submitPrompt={submitPrompt}
               />
             )}
             <div className="bg-white">
@@ -289,9 +300,7 @@ export default function Chat() {
         {messages.length === 0 && (
           <PromptSuggestions
             disabled={isInitializing}
-            submitPrompt={(prompt: string) =>
-              append({ role: "user", content: prompt })
-            }
+            submitPrompt={submitPrompt}
           />
         )}
         <div className="bg-white">
